@@ -1,0 +1,79 @@
+{
+	"configurations" : 
+	[
+		{
+			"directories" : 
+			[
+				{
+					"build" : ".",
+					"hasInstallRule" : true,
+					"jsonFile" : "directory-.-d021bee9c7adc919d319.json",
+					"minimumCMakeVersion" : 
+					{
+						"string" : "3.12"
+					},
+					"projectIndex" : 0,
+					"source" : ".",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2
+					]
+				}
+			],
+			"name" : "",
+			"projects" : 
+			[
+				{
+					"directoryIndexes" : 
+					[
+						0
+					],
+					"name" : "rtsp_cpu_publisher_cpp",
+					"targetIndexes" : 
+					[
+						0,
+						1,
+						2
+					]
+				}
+			],
+			"targets" : 
+			[
+				{
+					"directoryIndex" : 0,
+					"id" : "rtsp_cpu_publisher_cpp::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-rtsp_cpu_publisher_cpp-89d5c8715e2d22efefbe.json",
+					"name" : "rtsp_cpu_publisher_cpp",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "rtsp_cpu_publisher_cpp_uninstall::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-rtsp_cpu_publisher_cpp_uninstall-875e62316223fa073470.json",
+					"name" : "rtsp_cpu_publisher_cpp_uninstall",
+					"projectIndex" : 0
+				},
+				{
+					"directoryIndex" : 0,
+					"id" : "uninstall::@6890427a1f51a3e7e1df",
+					"jsonFile" : "target-uninstall-db329703d6e2eb03a4a7.json",
+					"name" : "uninstall",
+					"projectIndex" : 0
+				}
+			]
+		}
+	],
+	"kind" : "codemodel",
+	"paths" : 
+	{
+		"build" : "/root/ros2_rtsp_image_publisher/ros2_ws/build/rtsp_cpu_publisher_cpp",
+		"source" : "/root/ros2_rtsp_image_publisher/ros2_ws/src/rtsp_cpu_publisher_cpp"
+	},
+	"version" : 
+	{
+		"major" : 2,
+		"minor" : 3
+	}
+}

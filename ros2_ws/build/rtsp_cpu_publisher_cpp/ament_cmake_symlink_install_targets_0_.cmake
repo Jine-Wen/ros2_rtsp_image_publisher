@@ -1,0 +1,1 @@
+ament_cmake_symlink_install_targets("TARGET_FILES" "/root/ros2_rtsp_image_publisher/ros2_ws/build/rtsp_cpu_publisher_cpp/rtsp_cpu_publisher_cpp" "TARGETS" "rtsp_cpu_publisher_cpp" "DESTINATION" "lib/rtsp_cpu_publisher_cpp")

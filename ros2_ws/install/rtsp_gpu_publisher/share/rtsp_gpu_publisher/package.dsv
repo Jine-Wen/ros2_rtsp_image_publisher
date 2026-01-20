@@ -1,0 +1,9 @@
+source;share/rtsp_gpu_publisher/hook/pythonpath.ps1
+source;share/rtsp_gpu_publisher/hook/pythonpath.dsv
+source;share/rtsp_gpu_publisher/hook/pythonpath.sh
+source;share/rtsp_gpu_publisher/hook/ament_prefix_path.ps1
+source;share/rtsp_gpu_publisher/hook/ament_prefix_path.dsv
+source;share/rtsp_gpu_publisher/hook/ament_prefix_path.sh
+source;../../build/rtsp_gpu_publisher/share/rtsp_gpu_publisher/hook/pythonpath_develop.ps1
+source;../../build/rtsp_gpu_publisher/share/rtsp_gpu_publisher/hook/pythonpath_develop.dsv
+source;../../build/rtsp_gpu_publisher/share/rtsp_gpu_publisher/hook/pythonpath_develop.sh
