@@ -21,7 +21,7 @@ def generate_launch_description():
 
         DeclareLaunchArgument(
             'topic_name',
-            default_value='/camera1/gpu_py/compressed',
+            default_value='/camera/image_py/compressed',
             description='ROS2 topic name for compressed images'
         ),
 

@@ -32,7 +32,7 @@ class RTSPCameraPublisher(Node):
         # Declare parameters
         self.declare_parameter('camera_name', 'cam1')
         self.declare_parameter('rtsp_url', 'rtsp://root:admin1234@192.168.1.100:554/live1s1.sdp')
-        self.declare_parameter('topic_name', '/camera1/gpu/compressed')
+        self.declare_parameter('topic_name', '/camera/image/compressed')
         self.declare_parameter('use_h265', True)
         self.declare_parameter('use_test_pattern', False)
         self.declare_parameter('use_gpu_encode', True)
