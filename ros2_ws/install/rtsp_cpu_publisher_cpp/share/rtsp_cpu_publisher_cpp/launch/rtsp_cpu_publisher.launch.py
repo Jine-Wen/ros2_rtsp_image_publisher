@@ -1,1 +1,0 @@
-/root/ros2_rtsp_image_publisher/ros2_ws/src/rtsp_cpu_publisher_cpp/launch/rtsp_cpu_publisher.launch.py

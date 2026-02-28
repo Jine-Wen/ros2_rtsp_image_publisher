@@ -1,229 +1,508 @@
-# RTSP Camera Publisher (ROS 2)
+# ROS 2 RTSP Image Publisher
 
-一個高效能的 ROS 2 RTSP 攝影機串流發布節點,支援 GPU 硬體解碼(NVDEC)與 CPU 軟體解碼自動切換,專為工業應用設計的穩定模式。
+Convert any RTSP camera stream into a ROS 2 `CompressedImage` topic — with optional GPU acceleration that **automatically falls back to CPU** when no GPU is present.
 
-## 功能特色
+> **Works on both GPU and CPU-only machines.**  
+> No code changes needed — the nodes detect the hardware at runtime.
 
-- ✅ **雙模式解碼器**: 自動嘗試 GPU 硬體解碼(NVDEC),失敗時回退至 CPU 解碼
-- ✅ **H.264/H.265 支援**: 支援兩種主流編碼格式
-- ✅ **工業級穩定性**: 內建斷線重連機制與停頓偵測
-- ✅ **低延遲串流**: 可配置 RTSP 延遲與傳輸協定(TCP/UDP)
-- ✅ **即時 FPS 監控**: 每 5 秒顯示效能統計
-- ✅ **JPEG 壓縮發布**: 發布 `CompressedImage` 格式,節省頻寬
+| Package | Language | Decoding | Encoding |
+|---------|----------|----------|----------|
+| `rtsp_publisher_cpp` | C++ | NVDEC GPU → CPU fallback | OpenCV (CPU) |
+| `rtsp_publisher` | Python | NVDEC GPU → CPU fallback | nvJPEG GPU → CPU fallback |
 
-## 系統需求
+Tested on **ROS 2 Humble**, **Ubuntu 22.04**.
 
-### 必要套件
+---
 
-```bash
-# ROS 2 (Humble/Iron/Jazzy 等)
-sudo apt update
-sudo apt install ros-${ROS_DISTRO}-rclcpp ros-${ROS_DISTRO}-sensor-msgs
+## Table of Contents
 
-# OpenCV with GStreamer 支援
-sudo apt install libopencv-dev
+1. [Prerequisites](#1-prerequisites)
+2. [Clone the Repository](#2-clone-the-repository)
+3. [Build the Docker Image](#3-build-the-docker-image)
+4. [Run the Docker Container](#4-run-the-docker-container)
+5. [Build the ROS 2 Workspace](#5-build-the-ros-2-workspace)
+6. [Run the Nodes](#6-run-the-nodes)
+7. [Parameter Reference](#7-parameter-reference)
+8. [Subscribe to the Image Topic](#8-subscribe-to-the-image-topic)
+9. [Architecture](#9-architecture)
+10. [Troubleshooting](#10-troubleshooting)
 
-# GStreamer 完整套件
-sudo apt install \
-    gstreamer1.0-tools \
-    gstreamer1.0-plugins-base \
-    gstreamer1.0-plugins-good \
-    gstreamer1.0-plugins-bad \
-    gstreamer1.0-plugins-ugly \
-    gstreamer1.0-libav \
-    libgstreamer1.0-dev \
-    libgstreamer-plugins-base1.0-dev
-```
+---
 
-### GPU 硬體解碼(選用)
+## 1. Prerequisites
 
-如需使用 NVIDIA GPU 解碼(NVDEC),請安裝:
+### Required (all machines)
 
-```bash
-# NVIDIA GStreamer 外掛
-sudo apt install gstreamer1.0-nvidia
+| Requirement | Version | Install |
+|-------------|---------|---------|
+| Ubuntu | 22.04 | — |
+| Docker | 24.0+ | See below |
+| Git | any | `sudo apt install git` |
 
-# 確認 CUDA 與 驅動程式已正確安裝
-nvidia-smi
-```
+### Optional (GPU machines only)
 
-## 編譯安裝
+| Requirement | Version | Purpose |
+|-------------|---------|---------|
+| NVIDIA Driver | 515+ | Run GPU inside Docker |
+| NVIDIA Container Toolkit | latest | Enables `--gpus all` flag |
 
-### 1. 建立 ROS 2 工作空間
+> **No GPU?** Skip all GPU steps. The Docker image builds and runs fine on CPU-only machines.
+> Both nodes detect hardware at startup and fall back to CPU automatically.
 
-```bash
-mkdir -p ~/ros2_ws/src
-cd ~/ros2_ws/src
-```
+---
 
-### 2. 複製程式碼
-
-將 `rtsp_cpu_publisher_cpp.cpp` 與 launch 檔案放置於:
-
-```
-~/ros2_ws/src/rtsp_cpu_publisher_cpp/
-├── CMakeLists.txt
-├── package.xml
-├── src/
-│   └── rtsp_cpu_publisher_cpp.cpp
-└── launch/
-    └── rtsp_launch.py
-```
-
-### 3. CMakeLists.txt 範例
-
-```cmake
-cmake_minimum_required(VERSION 3.8)
-project(rtsp_cpu_publisher_cpp)
-
-find_package(ament_cmake REQUIRED)
-find_package(rclcpp REQUIRED)
-find_package(sensor_msgs REQUIRED)
-find_package(OpenCV REQUIRED)
-
-add_executable(rtsp_cpu_publisher_cpp src/rtsp_cpu_publisher_cpp.cpp)
-
-ament_target_dependencies(rtsp_cpu_publisher_cpp
-  rclcpp
-  sensor_msgs
-)
-
-target_link_libraries(rtsp_cpu_publisher_cpp ${OpenCV_LIBS})
-
-install(TARGETS rtsp_cpu_publisher_cpp
-  DESTINATION lib/${PROJECT_NAME}
-)
-
-install(DIRECTORY launch
-  DESTINATION share/${PROJECT_NAME}
-)
-
-ament_package()
-```
-
-### 4. 編譯
+### Install Docker
 
 ```bash
-cd ~/ros2_ws
-colcon build --packages-select rtsp_cpu_publisher_cpp
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+newgrp docker
+# Verify
+docker run --rm hello-world
+```
+
+---
+
+### Install NVIDIA Container Toolkit (GPU machines only)
+
+> Allows Docker containers to access the host NVIDIA GPU.
+> Required for `--gpus all` in `docker_run.sh`.
+
+```bash
+distribution=$(. /etc/os-release; echo $ID$VERSION_ID)
+curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
+curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list \
+  | sudo tee /etc/apt/sources.list.d/nvidia-docker.list
+sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+sudo systemctl restart docker
+# Verify
+docker run --rm --gpus all nvidia/cuda:11.7.1-base-ubuntu22.04 nvidia-smi
+```
+
+---
+
+## 2. Clone the Repository
+
+```bash
+git clone https://github.com/JetSeaAI/ros2_rtsp_image_publisher.git
+cd ros2_rtsp_image_publisher
+```
+
+Project structure:
+
+```
+ros2_rtsp_image_publisher/
+├── Docker/
+│   └── gpu/
+│       ├── Dockerfile          ← Image definition (CUDA devel + ROS 2 + FFmpeg + GStreamer)
+│       ├── build.sh            ← Build Docker image
+│       └── docker_run.sh       ← Run / attach to Docker container
+├── ros2_ws/
+│   └── src/
+│       ├── rtsp_publisher_cpp/          ← C++ node
+│       │   ├── CMakeLists.txt
+│       │   ├── package.xml
+│       │   ├── src/rtsp_camera_publisher.cpp
+│       │   └── launch/rtsp_publisher.launch.py
+│       └── rtsp_publisher/              ← Python node
+│           ├── package.xml
+│           ├── setup.py
+│           ├── rtsp_publisher/camera_publisher_node.py
+│           └── launch/rtsp_publisher.launch.py
+├── test_gpu_cpu_switch.sh      ← Automated GPU/CPU switch test (no camera needed)
+└── README.md
+```
+
+---
+
+## 3. Build the Docker Image
+
+```bash
+cd Docker/gpu
+chmod +x build.sh docker_run.sh
+. build.sh
+```
+
+> **First build takes ~10–20 minutes** (compiles FFmpeg from source with optional NVDEC/NVENC).  
+> Subsequent builds use Docker layer cache and are much faster.
+
+The image is tagged as:
+```
+jscoredev/ros2-humble-rtsp-gpu:latest
+```
+
+**What the image includes:**
+- Ubuntu 22.04 + CUDA 11.7.1 cudnn8-devel (builds correctly on CPU-only machines too)
+- ROS 2 Humble (ros-base + image-transport + cv-bridge + rqt + rviz2)
+- FFmpeg built from source (with NVDEC/NVENC if CUDA headers present, software codecs otherwise)
+- GStreamer (with NVIDIA plugins if GPU is present)
+- Python: OpenCV, pynvjpeg (skipped silently on CPU-only)
+- colcon + Tab completion pre-configured
+
+---
+
+## 4. Run the Docker Container
+
+```bash
+cd Docker/gpu
+. docker_run.sh
+```
+
+**What this script does:**
+
+| Feature | Detail |
+|---------|--------|
+| GPU auto-detect | Adds `--gpus all` if `nvidia-smi` succeeds; runs CPU-only otherwise |
+| Workspace mount | Mounts repo into `/root/ros2_rtsp_image_publisher` |
+| Auto-source | Sources ROS 2 Humble + workspace on every shell start |
+| Tab completion | `colcon` and `ros2` Tab completion pre-enabled |
+| X11 forwarding | Enables GUI tools (`rqt_image_view`, `rviz2`) |
+| Auto-attach | If container `ros2_rtsp` is already running, attaches to it instead |
+
+To exit:
+```bash
+exit
+```
+
+---
+
+## 5. Build the ROS 2 Workspace
+
+Inside the container:
+
+```bash
+cd ~/ros2_rtsp_image_publisher/ros2_ws
+colcon build --symlink-install
 source install/setup.bash
 ```
 
-## 使用方式
+> The workspace is auto-sourced on every subsequent container start.  
+> `source install/setup.bash` is only needed in the **current** session after a fresh build.
 
-### 方法一: 使用 Launch 檔案(推薦)
+Build a single package:
 
 ```bash
-ros2 launch rtsp_cpu_publisher_cpp rtsp_launch.py
+colcon build --symlink-install --packages-select rtsp_publisher_cpp
+colcon build --symlink-install --packages-select rtsp_publisher
 ```
 
-### 方法二: 直接執行節點
+**Expected build output — GPU machine:**
+```
+[rtsp_publisher_cpp] rtsp_publisher_cpp: GPU acceleration ENABLED
+```
+
+**Expected build output — CPU-only machine:**
+```
+[rtsp_publisher_cpp] rtsp_publisher_cpp: GPU acceleration DISABLED (CPU-only)
+```
+
+---
+
+## 6. Run the Nodes
+
+### Quick verify (no RTSP camera needed)
+
+Both nodes support a built-in test pattern (`videotestsrc`) to verify everything works before connecting a real camera:
 
 ```bash
-ros2 run rtsp_cpu_publisher_cpp rtsp_cpu_publisher_cpp \
+# C++ node — test pattern
+ros2 run rtsp_publisher_cpp rtsp_publisher_cpp \
+  --ros-args -p use_test_pattern:=true
+
+# Python node — test pattern (CPU encode)
+ros2 run rtsp_publisher rtsp_publisher_node \
+  --ros-args -p use_test_pattern:=true -p use_gpu_encode:=false
+
+# Verify topic is publishing
+ros2 topic hz /camera/image/compressed
+ros2 topic hz /camera1/gpu_py/compressed
+```
+
+Or run the automated test script (all modes, no camera needed):
+
+```bash
+bash ~/ros2_rtsp_image_publisher/ros2_ws/test_gpu_cpu_switch.sh
+```
+
+---
+
+### C++ Node — Real RTSP stream
+
+**Launch file (recommended):**
+
+Edit `ros2_ws/src/rtsp_publisher_cpp/launch/rtsp_publisher.launch.py` to set your `rtsp_url`, then:
+
+```bash
+ros2 launch rtsp_publisher_cpp rtsp_publisher.launch.py
+```
+
+**Direct run:**
+
+```bash
+ros2 run rtsp_publisher_cpp rtsp_publisher_cpp \
   --ros-args \
   -p rtsp_url:="rtsp://username:password@192.168.1.100:554/stream" \
-  -p camera_name:="cam1" \
   -p use_h265:=true \
   -p use_hw_decoder:=true \
   -p topic_name:="/camera1/gpu/compressed"
 ```
 
-## 參數說明
+> `use_hw_decoder:=true` — tries NVDEC GPU first, **automatically falls back to CPU** if no GPU.
 
-| 參數名稱 | 類型 | 預設值 | 說明 |
-|---------|------|--------|------|
-| `camera_name` | string | `"cam1"` | 攝影機識別名稱 |
-| `rtsp_url` | string | `""` | RTSP 串流 URL |
-| `topic_name` | string | `"/camera/image/compressed"` | ROS 2 發布主題名稱 |
-| `use_h265` | bool | `true` | 使用 H.265(true) 或 H.264(false) |
-| `use_hw_decoder` | bool | `true` | 啟用 GPU 硬體解碼 |
-| `rtsp_transport` | string | `"tcp"` | 傳輸協定: `"tcp"` 或 `"udp"` |
-| `rtsp_latency` | int | `200` | RTSP 緩衝延遲(毫秒) |
-| `target_fps` | int | `30` | 目標影格率 |
-| `jpeg_quality` | int | `95` | JPEG 壓縮品質(1-100) |
+---
 
-### RTSP URL 格式範例
+### Python Node — Real RTSP stream
+
+**Launch file (recommended):**
 
 ```bash
-# 一般格式
-rtsp://username:password@IP:PORT/stream_path
-
-# 實際範例
-rtsp://admin:12345@192.168.1.100:554/live1s1.sdp
-rtsp://root:admin1234@192.168.121.139:554/live1s1.sdp
+ros2 launch rtsp_publisher rtsp_publisher.launch.py \
+  rtsp_url:="rtsp://username:password@192.168.1.100:554/stream"
 ```
 
-## 訂閱影像
+**Direct run:**
 
 ```bash
-# 查看發布的主題
-ros2 topic list
+ros2 run rtsp_publisher rtsp_publisher_node \
+  --ros-args \
+  -p rtsp_url:="rtsp://username:password@192.168.1.100:554/stream" \
+  -p use_h265:=true \
+  -p use_hw_decoder:=false \
+  -p use_gpu_encode:=true \
+  -p topic_name:="/camera1/gpu_py/compressed"
+```
 
-# 檢視影像資訊
+> `use_gpu_encode:=true` — uses nvJPEG if available, **automatically falls back to OpenCV CPU** if not.
+
+---
+
+### RTSP URL Format
+
+```
+rtsp://[username:password@]IP:PORT/stream_path
+```
+
+| Example | Description |
+|---------|-------------|
+| `rtsp://admin:12345@192.168.1.100:554/live1s1.sdp` | H.264 with auth |
+| `rtsp://root:pass@192.168.1.100:554/live1s1.sdp` | H.265 with auth |
+| `rtsp://192.168.1.100:8554/test` | No auth (e.g. MediaMTX local) |
+
+---
+
+## 7. Parameter Reference
+
+### C++ Node (`rtsp_publisher_cpp`)
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `camera_name` | string | `"cam1"` | Frame ID and log label |
+| `rtsp_url` | string | `""` | RTSP stream URL |
+| `topic_name` | string | `"/camera/image/compressed"` | Published ROS 2 topic |
+| `use_h265` | bool | `true` | `true` = H.265, `false` = H.264 |
+| `use_hw_decoder` | bool | `true` | Try NVDEC GPU; auto-fallback to CPU |
+| `use_test_pattern` | bool | `false` | Use `videotestsrc` instead of RTSP |
+| `rtsp_transport` | string | `"tcp"` | `"tcp"` or `"udp"` |
+| `rtsp_latency` | int | `200` | RTSP buffer (ms) |
+| `target_fps` | int | `30` | Target frame rate |
+| `jpeg_quality` | int | `95` | JPEG quality (1–100) |
+
+### Python Node (`rtsp_publisher`)
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `camera_name` | string | `"cam1"` | Frame ID and log label |
+| `rtsp_url` | string | `""` | RTSP stream URL |
+| `topic_name` | string | `"/camera1/gpu_py/compressed"` | Published ROS 2 topic |
+| `use_h265` | bool | `true` | `true` = H.265, `false` = H.264 |
+| `use_hw_decoder` | bool | `false` | Try NVDEC GPU decoding; auto-fallback to CPU |
+| `use_gpu_encode` | bool | `false` | Try nvJPEG GPU encoding; auto-fallback to CPU |
+| `use_test_pattern` | bool | `false` | Use `videotestsrc` instead of RTSP |
+| `jpeg_quality` | int | `95` | JPEG quality (0–100) |
+
+---
+
+## 8. Subscribe to the Image Topic
+
+**Default topics:**
+
+| Node | Topic |
+|------|-------|
+| C++ | `/camera1/gpu/compressed` (launch file default) |
+| Python | `/camera1/gpu_py/compressed` (launch file default) |
+
+```bash
+# List all active image topics
+ros2 topic list | grep compressed
+
+# Check publish rate
+ros2 topic hz /camera1/gpu/compressed
+
+# Print message header (no raw image data)
 ros2 topic echo /camera1/gpu/compressed --no-arr
 
-# 使用 rqt_image_view 顯示影像
+# View live image (requires X11 / display)
 ros2 run rqt_image_view rqt_image_view /camera1/gpu/compressed
 ```
 
-## 架構說明
+---
 
-### 解碼器自動切換
+## 9. Architecture
 
-1. **優先使用 GPU Pipeline** (NVDEC):
-   ```
-   rtspsrc → rtph265depay → h265parse → nvh265dec → videoconvert → appsink
-   ```
+### C++ Node — Pipeline Selection
 
-2. **GPU 失敗時回退至 CPU Pipeline**:
-   ```
-   rtspsrc → rtph265depay → h265parse → avdec_h265 → videoconvert → appsink
-   ```
+```
+[startup]
+    │
+    ├─ use_test_pattern=true ──→ videotestsrc (ball pattern, no network needed)
+    │
+    └─ use_test_pattern=false
+           │
+           ├─ use_hw_decoder=true
+           │       ├─ GPU available ──→ rtspsrc → nvh265dec → videoconvert → appsink
+           │       └─ GPU failed   ──→ rtspsrc → avdec_h265 → videoconvert → appsink  (auto fallback)
+           │
+           └─ use_hw_decoder=false ──→ rtspsrc → avdec_h265 → videoconvert → appsink
+```
 
-### 效能監控
+### Python Node — Pipeline Selection
 
-每 5 秒自動輸出:
+```
+[startup]
+    │
+    ├─ use_test_pattern=true ──→ videotestsrc (ball pattern, no network needed)
+    │
+    └─ use_test_pattern=false
+           │
+           ├─ use_hw_decoder=true
+           │       ├─ GPU available ──→ rtspsrc → nvh265dec → videoconvert → appsink
+           │       └─ GPU failed   ──→ rtspsrc → avdec_h265 → videoconvert → appsink  (auto fallback)
+           │
+           └─ use_hw_decoder=false ──→ rtspsrc → avdec_h265 → videoconvert → appsink
+
+    JPEG encoding:
+           ├─ use_gpu_encode=true + pynvjpeg available ──→ nvJPEG (GPU)
+           └─ otherwise ──────────────────────────────→ cv2.imencode (CPU)
+```
+
+### Performance Log
+
+Every 5 seconds the C++ node prints:
 ```
 [cam1] Frames=1523 | FPS=30.0 | Decoder=NVDEC (GPU)
+[cam1] Frames=1523 | FPS=30.0 | Decoder=CPU
 ```
 
-## 疑難排解
+Every 5 seconds the Python node prints:
+```
+Published 750 frames | FPS: 30.0 | Encoding: GPU (nvJPEG)
+Published 750 frames | FPS: 30.0 | Encoding: CPU
+```
 
-### 問題 1: 無法開啟 RTSP 串流
+---
 
-**檢查清單:**
+## 10. Troubleshooting
+
+### `ros2: command not found` inside container
+
 ```bash
-# 1. 測試 RTSP URL 是否有效
+source /opt/ros/humble/setup.bash
+```
+
+> This is permanent after container rebuild. Happens if you run commands before `.bashrc` is sourced.
+
+---
+
+### Cannot open RTSP stream
+
+```bash
+# 1. Test URL directly with FFplay (inside container)
 ffplay rtsp://your_url
 
-# 2. 確認 GStreamer 安裝完整
+# 2. Check network
+ping 192.168.1.100
+
+# 3. Verify GStreamer RTSP plugin
 gst-inspect-1.0 rtspsrc
 
-# 3. 檢查網路連線與防火牆
-ping 192.168.1.100
+# 4. Try switching transport
+-p rtsp_transport:="tcp"   # more reliable over unstable networks
 ```
 
-### 問題 2: GPU 解碼失敗
+---
 
-**解決方案:**
+### GPU decoding not working / falling back to CPU
+
 ```bash
-# 1. 檢查 NVIDIA 外掛
-gst-inspect-1.0 nvh264dec
+# Check NVIDIA GStreamer plugins are present
 gst-inspect-1.0 nvh265dec
+gst-inspect-1.0 nvh264dec
 
-# 2. 驗證 CUDA 環境
+# Check GPU is visible inside container
 nvidia-smi
 
-# 3. 若無 GPU,程式會自動回退至 CPU 解碼
+# Check CUDA libraries
+ldconfig -p | grep libcuda
 ```
 
-### 問題 3: FPS 不穩定
+> If GPU is absent or driver version is too old, the node **automatically falls back to CPU** — no action needed.
 
-**調整參數:**
-```python
-# 在 launch 檔案中調整
-{"rtsp_latency": 500},      # 增加緩衝
-{"rtsp_transport": "tcp"},  # 使用 TCP 提升穩定性
-{"target_fps": 25}          # 降低目標 FPS
+---
+
+### pynvjpeg not available (Python node)
+
 ```
+⚠️ pynvjpeg not available, falling back to CPU encoding
+```
+
+This is expected on CPU-only machines. The Python node uses `cv2.imencode` (CPU) automatically.
+
+---
+
+### Tab completion not working inside container
+
+```bash
+source /usr/share/colcon_argcomplete/hook/colcon-argcomplete.bash
+# Verify
+complete -p colcon
+```
+
+---
+
+### FPS unstable or low
+
+| Symptom | Recommended fix |
+|---------|-----------------|
+| Packet loss (WiFi) | Set `rtsp_transport:="tcp"` |
+| High latency | Reduce `rtsp_latency` to `50`–`100` |
+| High CPU load | Set `use_hw_decoder:=true` |
+| FPS too high | Reduce `target_fps` to `15`–`25` |
+| GPU not helping | Check `gst-inspect-1.0 nvh265dec` |
+
+---
+
+### Workspace not sourced after re-entering container
+
+```bash
+cd ~/ros2_rtsp_image_publisher/ros2_ws
+colcon build --symlink-install
+source install/setup.bash
+```
+
+---
+
+## Quick Reference
+
+| Task | Command |
+|------|---------|
+| Build Docker image | `cd Docker/gpu && . build.sh` |
+| Start / attach container | `cd Docker/gpu && . docker_run.sh` |
+| Build workspace (in container) | `colcon build --symlink-install` |
+| Source workspace | `source install/setup.bash` |
+| Test without camera (C++) | `ros2 run rtsp_publisher_cpp rtsp_publisher_cpp --ros-args -p use_test_pattern:=true` |
+| Test without camera (Python) | `ros2 run rtsp_publisher rtsp_publisher_node --ros-args -p use_test_pattern:=true` |
+| Run automated test | `bash ~/ros2_rtsp_image_publisher/ros2_ws/test_gpu_cpu_switch.sh` |
+| Run C++ node (launch) | `ros2 launch rtsp_publisher_cpp rtsp_publisher.launch.py` |
+| Run Python node (launch) | `ros2 launch rtsp_publisher rtsp_publisher.launch.py` |
+| Check topic rate | `ros2 topic hz /camera1/gpu/compressed` |
+| View live image | `ros2 run rqt_image_view rqt_image_view /camera1/gpu/compressed` |

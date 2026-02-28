@@ -1,5 +1,6 @@
 ###############################################################################
-# Base image: CUDA 11.7 + cuDNN8 + Ubuntu 22.04
+# Base image: Ubuntu 22.04 with optional CUDA runtime
+# Works on both GPU machines (with NVIDIA driver) and CPU-only machines
 ###############################################################################
 FROM nvidia/cuda:11.7.1-cudnn8-devel-ubuntu22.04
 
@@ -23,7 +24,7 @@ RUN locale-gen en_US.UTF-8 && \
     update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
     
 ###############################################################################
-# Extra build deps for FFmpeg + NVDEC/NVENC
+# Extra build deps for FFmpeg
 ###############################################################################
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
@@ -34,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ###############################################################################
-# Install NVIDIA nv-codec-headers (for NVDEC/NVENC support)
+# Install NVIDIA nv-codec-headers (for NVDEC/NVENC support, optional)
 ###############################################################################
 RUN cd /tmp && \
     git clone https://github.com/FFmpeg/nv-codec-headers.git && \
@@ -44,24 +45,37 @@ RUN cd /tmp && \
     cd /tmp && rm -rf nv-codec-headers
 
 ###############################################################################
-# Build and install FFmpeg with NVIDIA NVDEC/NVENC support
+# Build and install FFmpeg
+# - If CUDA headers are present: enable NVDEC/NVENC hardware acceleration
+# - If not (CPU-only machine): fall back to software codecs only
 ###############################################################################
 RUN cd /tmp && \
     git clone https://github.com/FFmpeg/FFmpeg.git && \
     cd FFmpeg && \
-    ./configure \
-      --prefix=/usr/local \
-      --extra-cflags="-I/usr/local/cuda/include" \
-      --extra-ldflags="-L/usr/local/cuda/lib64" \
-      --enable-nonfree \
-      --enable-nvenc \
-      --enable-nvdec \
-      --enable-libnpp \
-      --disable-static \
-      --enable-shared \
-      --disable-debug \
-      --disable-doc \
-      --disable-ffplay && \
+    if [ -d "/usr/local/cuda/include" ]; then \
+        echo "CUDA found - building FFmpeg with NVDEC/NVENC support" && \
+        ./configure \
+          --prefix=/usr/local \
+          --extra-cflags="-I/usr/local/cuda/include" \
+          --extra-ldflags="-L/usr/local/cuda/lib64" \
+          --enable-nonfree \
+          --enable-nvenc \
+          --enable-nvdec \
+          --disable-static \
+          --enable-shared \
+          --disable-debug \
+          --disable-doc \
+          --disable-ffplay; \
+    else \
+        echo "No CUDA found - building FFmpeg with software codecs only" && \
+        ./configure \
+          --prefix=/usr/local \
+          --disable-static \
+          --enable-shared \
+          --disable-debug \
+          --disable-doc \
+          --disable-ffplay; \
+    fi && \
     make -j"$(nproc)" && \
     make install && \
     ldconfig && \
@@ -132,9 +146,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ###############################################################################
 # Python Dependencies
+# pynvjpeg is optional: only works with NVIDIA GPU, ignored on CPU-only machines
 ###############################################################################
-
-RUN pip3 install --no-cache-dir pynvjpeg
+RUN pip3 install --no-cache-dir pynvjpeg || echo "pynvjpeg not available (no GPU), skipping"
 
 ###############################################################################
 # Install colcon
@@ -142,13 +156,20 @@ RUN pip3 install --no-cache-dir pynvjpeg
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-colcon-common-extensions \
     python3-colcon-argcomplete \
+    bash-completion \
     ros-dev-tools \
     && rm -rf /var/lib/apt/lists/*
 
 ###############################################################################
-# Auto-source ROS only (NO workspace source)
+# Auto-source ROS + workspace (if built) + colcon Tab completion
 ###############################################################################
-RUN echo "source /opt/ros/humble/setup.bash" >> /root/.bashrc
+RUN { \
+    echo "[ -f /etc/bash_completion ] && source /etc/bash_completion"; \
+    echo "source /opt/ros/humble/setup.bash"; \
+    echo "source /usr/share/colcon_argcomplete/hook/colcon-argcomplete.bash"; \
+    echo "WS_SETUP=~/ros2_rtsp_image_publisher/ros2_ws/install/setup.bash"; \
+    echo "if [ -f \"\$WS_SETUP\" ]; then source \"\$WS_SETUP\"; else echo 'ROS2 workspace not built yet'; fi"; \
+    } >> /root/.bashrc
 
 ###############################################################################
 # Stay as ROOT forever

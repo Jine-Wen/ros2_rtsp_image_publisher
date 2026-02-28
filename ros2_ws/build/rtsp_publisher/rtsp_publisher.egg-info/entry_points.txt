@@ -1,0 +1,3 @@
+[console_scripts]
+rtsp_publisher_node = rtsp_publisher.camera_publisher_node:main
+

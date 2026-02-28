@@ -7,7 +7,7 @@
 # ==============================
 # Basic Config
 # ==============================
-REPOSITORY="jetseaai/ros2-humble-rtsp-gpu"
+REPOSITORY="jscoredev/ros2-humble-rtsp-gpu"
 TAG="latest"
 IMG="${REPOSITORY}:${TAG}"
 CONTAINER_NAME="ros2_rtsp"
@@ -39,7 +39,7 @@ EXISTING=$(docker ps -qf "name=${CONTAINER_NAME}")
 if [ "${EXISTING}" ]; then
   echo "Attaching to running container..."
   xhost +
-  docker exec -it ${CONTAINER_NAME} bash --login
+  docker exec -it ${CONTAINER_NAME} bash -i
   xhost -
   exit 0
 fi
@@ -64,9 +64,18 @@ fi
 # ==============================
 xhost +
 
+# Auto-detect GPU: add --gpus all only if nvidia-smi is available
+GPU_FLAG=""
+if command -v nvidia-smi &>/dev/null && nvidia-smi &>/dev/null; then
+  echo "GPU detected - enabling GPU acceleration (--gpus all)"
+  GPU_FLAG="--gpus all"
+else
+  echo "No GPU detected - running in CPU-only mode"
+fi
+
 docker run -it \
   --rm \
-  --gpus all \
+  ${GPU_FLAG} \
   --name "${CONTAINER_NAME}" \
   --network host \
   --privileged \
@@ -81,11 +90,5 @@ docker run -it \
   -v "/etc/localtime:/etc/localtime:ro" \
   --workdir "/root/ros2_rtsp_image_publisher" \
   "${IMG}" \
-  bash -lc "\
-    source /opt/ros/humble/setup.bash && \
-    cd ~/ros2_rtsp_image_publisher/ros2_ws && \
-    [ -f install/setup.bash ] && source install/setup.bash || echo 'ROS2 workspace not built yet' && \
-    cd ~/ros2_rtsp_image_publisher && \
-    bash \
-  "
+  bash -i
 xhost -

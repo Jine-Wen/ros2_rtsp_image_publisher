@@ -1,0 +1,1 @@
+/root/ros2_rtsp_image_publisher/ros2_ws/build/rtsp_publisher_cpp/ament_cmake_environment_hooks/local_setup.sh

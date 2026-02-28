@@ -1,1 +1,0 @@
-/root/ros2_rtsp_image_publisher/ros2_ws/src/rtsp_gpu_publisher/setup.py
