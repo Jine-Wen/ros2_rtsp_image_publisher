@@ -7,7 +7,7 @@
 # ==============================
 # Basic Config
 # ==============================
-REPOSITORY="jscoredev/ros2-humble-rtsp-gpu"
+REPOSITORY="jetseaaiusvfleet/ros2-humble-rtsp-gpu"
 TAG="latest"
 IMG="${REPOSITORY}:${TAG}"
 CONTAINER_NAME="ros2_rtsp"
