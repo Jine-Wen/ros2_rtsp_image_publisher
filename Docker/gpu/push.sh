@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-REPOSITORY="jetseaai/ros2-humble-rtsp-gpu"
+REPOSITORY="jscoredev/ros2-humble-rtsp-gpu"
 TAG="latest"
 IMG="${REPOSITORY}:${TAG}"
 
