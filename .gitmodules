@@ -1,0 +1,3 @@
+[submodule "zenoh-config"]
+	path = zenoh-config
+	url = git@github.com:JetSeaAI/zenoh-config.git

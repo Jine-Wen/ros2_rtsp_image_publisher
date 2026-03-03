@@ -73,8 +73,7 @@ else
   echo "No GPU detected - running in CPU-only mode"
 fi
 
-docker run -it \
-  --rm \
+docker run -d \
   ${GPU_FLAG} \
   --name "${CONTAINER_NAME}" \
   --network host \
@@ -90,5 +89,8 @@ docker run -it \
   -v "/etc/localtime:/etc/localtime:ro" \
   --workdir "/root/ros2_rtsp_image_publisher" \
   "${IMG}" \
-  bash -i
+  sleep infinity
+
+echo "Container started in background. Opening shell session..."
+docker exec -it ${CONTAINER_NAME} bash -i
 xhost -
