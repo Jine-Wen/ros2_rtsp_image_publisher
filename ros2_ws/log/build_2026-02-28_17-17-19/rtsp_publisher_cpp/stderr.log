@@ -1,4 +1,0 @@
-[31mCMake Error at CMakeLists.txt:37 (find_library):
-  Could not find NVJPEG_LIBRARY using the following names: nvjpeg
-
-[0m
